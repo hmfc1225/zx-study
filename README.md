@@ -262,8 +262,8 @@ docker compose logs -f
 
 访问 `http://<NAS_IP>:3033`。
 
-数据（用户库、题库副本）通过绑定挂载保存在宿主目录
-`/vol1/1000/docker/zx-study-data` 的 `/app/data` 下，
+数据（用户库、题库副本）通过绑定挂载保存在 compose 文件同级目录的
+`./data` 下（容器内为 `/app/data`），
 `docker compose down` 不会删除它；如需清空，删除该目录内容即可。
 
 > 注意：容器以宿主数据目录的属主身份运行（默认 `65534`，即 nobody）。
