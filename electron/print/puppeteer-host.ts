@@ -32,6 +32,10 @@ export async function createPuppeteerHost(
   const browser = await puppeteer.launch({
     headless: true,
     args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
+    // 无头部署时容器可能以 nobody 运行，HOME 不可写；显式指定临时目录
+    ...(process.env.PUPPETEER_USER_DATA_DIR
+      ? { userDataDir: process.env.PUPPETEER_USER_DATA_DIR }
+      : {}),
     ...(process.env.PUPPETEER_EXECUTABLE_PATH
       ? { executablePath: process.env.PUPPETEER_EXECUTABLE_PATH }
       : {})

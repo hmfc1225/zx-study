@@ -97,8 +97,11 @@ ENV PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium
 VOLUME ["/app/data"]
 EXPOSE 3000
 
-# 数据目录必须由 node 用户拥有，否则以 USER node 启动时无法创建/写入数据库
-RUN mkdir -p /app/data && chown -R node:node /app/data
+# 宿主可能以任意 uid 运行容器（fnOS 下数据目录属主是 nobody 65534），
+# 这里放开只读权限并让数据目录可写，避免 EACCES。
+RUN mkdir -p /app/data \
+  && chmod -R a+rX /app/out /app/build \
+  && chmod a+rwX /app/data
 
 USER node
 # 用 Chromium 系统包，避免 Puppeteer 首次运行再下载
