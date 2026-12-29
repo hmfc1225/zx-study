@@ -1,6 +1,6 @@
-import { app } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { runtimePaths } from '../../runtime'
 import cnchar from 'cnchar'
 import radical from 'cnchar-radical'
 import order from 'cnchar-order'
@@ -186,7 +186,12 @@ export async function explainWord(word: string): Promise<string | null> {
 
 export function readStrokeData(char: string): string | null {
   if (!char || [...char].length !== 1) return null
-  const file = join(app.getAppPath(), 'node_modules', 'hanzi-writer-data', `${char}.json`)
+  const file = join(
+    runtimePaths().bundledDir,
+    'node_modules',
+    'hanzi-writer-data',
+    `${char}.json`
+  )
   if (!existsSync(file)) return null
   return readFileSync(file, 'utf8')
 }

@@ -226,6 +226,23 @@ npm run dist
 
 > 题库内容来自公开数据集与内置生成器，仅供学习交流使用；相关内容的版权归原作者所有。
 
+第三方依赖、题库数据源、汉字笔画数据与预生成语音的授权情况见
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。其中 `hanzi-writer-data`
+使用 Arphic Public License，不适用 MIT。
+
+## Fork 说明
+
+本仓库是 [132465798a/zx-study](https://github.com/132465798a/zx-study) 的派生版本
+（Fork 自 [hmfc1225/zx-study](https://github.com/hmfc1225/zx-study)），
+在原项目基础上增加了服务端部署能力：
+
+- 新增 HTTP 网关（`electron/server.ts`），把原来的 IPC 渠道映射为 `POST /api/<channel>`；
+- 前端 `src/api/client.ts` 在浏览器环境下自动改用 HTTP，桌面端行为不变；
+- 打印渲染抽象为宿主接口，桌面端仍用 Electron 的 `printToPDF`，服务端改用 Puppeteer；
+- 新增 `Dockerfile`、`npm run build:web`、`npm run serve`。
+
+原项目版权归原作者所有，MIT 许可不变。
+
 ## Star History
 
 <a href="https://star-history.com/#132465798a/zx-study&Date">

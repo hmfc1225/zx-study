@@ -144,7 +144,13 @@ async function save(): Promise<void> {
 }
 
 function close(): void {
-  window.close()
+  // 桌面端是独立预览窗口，直接关窗口；浏览器里标签页无法用脚本关闭，退回上一页
+  if (window.studyAPI?.window) {
+    window.studyAPI.window.close()
+    return
+  }
+  if (window.history.length > 1) window.history.back()
+  else window.location.hash = '#/home'
 }
 
 onMounted(async () => {

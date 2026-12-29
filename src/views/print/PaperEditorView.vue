@@ -369,6 +369,7 @@ import {
 import type { KnowledgePoint, Question, QuestionType, Subject } from '@shared/types'
 import PrintPaper from './PrintPaper.vue'
 import PrintOptionsForm from '@/components/print/PrintOptionsForm.vue'
+import { isDesktopShell, downloadPdfInBrowser, openPreviewInBrowser } from '@/utils/print-browser'
 
 type PanelKey = 'bank' | 'generate' | 'setting'
 
@@ -937,12 +938,23 @@ async function run(action: 'preview' | 'save' | 'print'): Promise<void> {
   }
   try {
     if (action === 'preview') {
-      await printApi.preview(request)
+      const { token } = await printApi.preview(request)
+      if (!isDesktopShell() && token) openPreviewInBrowser(token)
       return
     }
     if (action === 'save') {
+      if (!isDesktopShell()) {
+        await downloadPdfInBrowser(request)
+        message.value = '已开始下载 PDF'
+        return
+      }
       const result = await printApi.save(request)
       if (!result.canceled) message.value = `已保存：${result.path ?? ''}`
+      return
+    }
+    if (!isDesktopShell()) {
+      await downloadPdfInBrowser(request)
+      message.value = '已开始下载 PDF，请在浏览器中打开后打印'
       return
     }
     await printApi.print(request)

@@ -41,6 +41,7 @@ import { printApi } from '@/api'
 import { useAuthStore } from '@/stores/auth.store'
 import { usePrintStore } from '@/stores/print.store'
 import { defaultPrintOptions, type PrintOptions, type PrintRequest } from '@shared/print'
+import { isDesktopShell, downloadPdfInBrowser, openPreviewInBrowser } from '@/utils/print-browser'
 import PrintOptionsForm from './PrintOptionsForm.vue'
 
 type HanziGrid = 'tian' | 'mi' | 'huigong' | 'pinyin-tian'
@@ -113,13 +114,26 @@ async function run(action: 'preview' | 'save' | 'print'): Promise<void> {
   isError.value = false
   try {
     if (action === 'preview') {
-      await printApi.preview(request)
+      const { token } = await printApi.preview(request)
+      // 桌面端由主进程打开独立预览窗口；浏览器端只能自己跳转
+      if (!isDesktopShell() && token) openPreviewInBrowser(token)
       store.close()
       return
     }
     if (action === 'save') {
+      if (!isDesktopShell()) {
+        await downloadPdfInBrowser(request)
+        message.value = '已开始下载 PDF'
+        return
+      }
       const result = await printApi.save(request)
       if (!result.canceled) message.value = `已保存：${result.path ?? ''}`
+      return
+    }
+    if (!isDesktopShell()) {
+      await downloadPdfInBrowser(request)
+      message.value = '已开始下载 PDF，请在浏览器中打开后打印'
+      store.close()
       return
     }
     await printApi.print(request)

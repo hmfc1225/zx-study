@@ -1,20 +1,20 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { app, BrowserWindow, dialog } from 'electron'
 import { buildPrintDocument } from './document'
 import { defaultPrintOptions, PAPER_SIZES } from '../../shared/print'
 import type { PrintDocument, PrintOptions, PrintRequest } from '../../shared/print'
 import { ValidationError } from '../errors'
 import { runtimeConfig } from '../config'
 import { recordPrint } from '../db/repositories/portfolio.repo'
+import type { PrintHost, PrintJobHandle } from './host'
 
 interface PrintJob {
   token: string
   userId: number
   document: PrintDocument
   createdAt: number
-  window: BrowserWindow | null
+  handle: PrintJobHandle | null
   ready: boolean
   preview: boolean
   pdf: Buffer | null
@@ -25,6 +25,26 @@ interface PrintJob {
 const jobs = new Map<string, PrintJob>()
 const TTL = 10 * 60 * 1000
 const READY_TIMEOUT = 20000
+
+/**
+ * 当前打印宿主。默认是 Electron 实现；纯 Node 的 HTTP 服务启动时
+ * 调用 setPrintHost 注入 Puppeteer 实现。
+ */
+let host: PrintHost | null = null
+
+export function setPrintHost(next: PrintHost): void {
+  host = next
+}
+
+function printHost(): PrintHost {
+  if (!host) {
+    // 惰性加载 Electron 宿主：纯 Node（HTTP 服务）里不会走到这里
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- 按宿主环境懒加载
+    const { createElectronPrintHost } = require('./electron-host') as typeof import('./electron-host')
+    host = createElectronPrintHost()
+  }
+  return host
+}
 
 function clamp(value: unknown, min: number, max: number, fallback: number): number {
   const number = typeof value === 'number' ? value : Number(value)
@@ -164,7 +184,7 @@ function createJob(request: PrintRequest, preview = false): PrintJob {
     userId: request.userId,
     document,
     createdAt: Date.now(),
-    window: null,
+    handle: null,
     ready: false,
     preview,
     pdf: null,
@@ -175,42 +195,18 @@ function createJob(request: PrintRequest, preview = false): PrintJob {
   return job
 }
 
-function openWindow(job: PrintJob, visible: boolean): BrowserWindow {
-  const win = new BrowserWindow({
-    show: visible,
-    width: 980,
-    height: 1240,
-    minWidth: 720,
-    minHeight: 600,
-    frame: false,
-    title: '打印预览',
-    autoHideMenuBar: true,
-    backgroundColor: '#ffffff',
-    webPreferences: {
-      preload: join(__dirname, '../preload/index.js'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: false,
-      backgroundThrottling: false
-    }
-  })
-  win.setMenuBarVisibility(false)
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-
-  const hash = `/print?token=${job.token}${visible ? '&preview=1' : ''}`
-  const devUrl = runtimeConfig.rendererUrl
-  if (devUrl) {
-    void win.loadURL(`${devUrl}#${hash}`)
-  } else {
-    void win.loadFile(join(__dirname, '../renderer/index.html'), { hash })
+/** 确保任务页面已打开，并等待 renderer 的 ready 握手 */
+async function ensureReady(job: PrintJob): Promise<PrintJobHandle> {
+  if (!job.handle) {
+    job.handle = await printHost().open({
+      token: job.token,
+      preview: job.preview,
+      document: job.document,
+      onReady: () => markReady(job.token)
+    })
   }
-
-  win.on('closed', () => {
-    job.window = null
-  })
-  job.window = win
-
-  return win
+  await waitReady(job)
+  return job.handle
 }
 
 function waitReady(job: PrintJob): Promise<void> {
@@ -224,43 +220,6 @@ function waitReady(job: PrintJob): Promise<void> {
       resolve()
     })
   })
-}
-
-/** 批量导出多套平行卷到同一文件夹 */
-export async function saveBatch(
-  payload: unknown
-): Promise<{ canceled: boolean; dir?: string; count?: number }> {
-  if (payload === null || typeof payload !== 'object') throw new ValidationError('打印参数不合法')
-  const raw = payload as Record<string, unknown>
-  const userId = Number(raw.userId)
-  const requests = Array.isArray(raw.requests) ? raw.requests : []
-  if (!Number.isInteger(userId) || userId <= 0 || requests.length === 0) {
-    throw new ValidationError('打印参数不合法')
-  }
-  const result = await dialog.showOpenDialog({
-    title: '选择保存文件夹',
-    properties: ['openDirectory', 'createDirectory']
-  })
-  if (result.canceled || !result.filePaths[0]) return { canceled: true }
-  const dir = result.filePaths[0]
-  let count = 0
-  for (let index = 0; index < requests.length; index += 1) {
-    const item = requests[index] as Record<string, unknown>
-    const request = normalizeRequest({ userId, source: item.source, options: item.options })
-    const job = createJob(request)
-    try {
-      const pdf = await renderPdf(job, true)
-      const file = join(
-        dir,
-        defaultFileName(job.document).replace(/\.pdf$/, `_第${index + 1}套.pdf`)
-      )
-      writeFileSync(file, pdf)
-      count += 1
-    } finally {
-      jobs.delete(job.token)
-    }
-  }
-  return { canceled: false, dir, count }
 }
 
 export function markReady(token: string): void {
@@ -277,33 +236,21 @@ export function getPayload(token: string): PrintDocument {
   return job.document
 }
 
-function pdfOptions(job: PrintJob): Electron.PrintToPDFOptions {
-  const document = job.document
-  const pageNumber = document.options.pageNumber
+function pdfFlags(job: PrintJob): { landscape: boolean; pageNumber: boolean } {
   return {
-    pageSize: 'A4',
-    landscape: document.options.orientation === 'landscape',
-    printBackground: true,
-    preferCSSPageSize: true,
-    margins: { top: 0, bottom: 0, left: 0, right: 0 },
-    scale: 1,
-    displayHeaderFooter: pageNumber,
-    headerTemplate: '<span></span>',
-    footerTemplate: pageNumber
-      ? '<div style="width:100%;text-align:center;font-size:9px;color:#333;font-family:\'Microsoft YaHei\',sans-serif;">第 <span class="pageNumber"></span> 页 共 <span class="totalPages"></span> 页</div>'
-      : '<span></span>'
+    landscape: job.document.options.orientation === 'landscape',
+    pageNumber: job.document.options.pageNumber
   }
 }
 
 async function renderPdf(job: PrintJob, destroy: boolean): Promise<Buffer> {
-  const win = job.window ?? openWindow(job, false)
+  const handle = await ensureReady(job)
   try {
-    await waitReady(job)
-    return await win.webContents.printToPDF(pdfOptions(job))
+    return await handle.toPdf(pdfFlags(job))
   } finally {
-    if (destroy && job.window === win) {
-      job.window = null
-      if (!win.isDestroyed()) win.destroy()
+    if (destroy) {
+      handle.dispose()
+      job.handle = null
     }
   }
 }
@@ -340,7 +287,7 @@ function recordJob(job: PrintJob, pdf: Buffer | null): void {
   }
 }
 
-/** 保存 PDF；PRINT_TEST_OUTPUT 指向目录时跳过系统对话框，便于端到端测试 */
+/** 保存 PDF；PRINT_TEST_OUTPUT 指向目录时跳过对话框，便于端到端测试 */
 async function savePdfFile(
   job: PrintJob,
   pdf: Buffer
@@ -353,15 +300,11 @@ async function savePdfFile(
     recordJob(job, pdf)
     return { canceled: false, path: file }
   }
-  const result = await dialog.showSaveDialog({
-    title: '保存 PDF',
-    defaultPath: join(app.getPath('downloads'), defaultFileName(job.document)),
-    filters: [{ name: 'PDF', extensions: ['pdf'] }]
-  })
-  if (result.canceled || !result.filePath) return { canceled: true }
-  writeFileSync(result.filePath, pdf)
+  const target = await printHost().pickSavePath?.(defaultFileName(job.document))
+  if (!target) return { canceled: true }
+  writeFileSync(target, pdf)
   recordJob(job, pdf)
-  return { canceled: false, path: result.filePath }
+  return { canceled: false, path: target }
 }
 
 export async function saveRequest(payload: unknown): Promise<{ canceled: boolean; path?: string }> {
@@ -378,7 +321,10 @@ export async function saveRequest(payload: unknown): Promise<{ canceled: boolean
 export async function previewRequest(payload: unknown): Promise<{ token: string }> {
   const request = normalizeRequest(payload)
   const job = createJob(request, true)
-  openWindow(job, true)
+  // 预览要保留窗口/页面，不等待 ready：渲染层会立刻拿到 token 并跳转
+  void ensureReady(job).catch((error) => {
+    console.error('[print] 预览页面打开失败：', error)
+  })
   return { token: job.token }
 }
 
@@ -398,6 +344,39 @@ export async function previewPdf(token: string): Promise<{ pdf: string }> {
   return { pdf: job.pdf.toString('base64') }
 }
 
+/** 批量导出多套平行卷到同一文件夹 */
+export async function saveBatch(
+  payload: unknown
+): Promise<{ canceled: boolean; dir?: string; count?: number }> {
+  if (payload === null || typeof payload !== 'object') throw new ValidationError('打印参数不合法')
+  const raw = payload as Record<string, unknown>
+  const userId = Number(raw.userId)
+  const requests = Array.isArray(raw.requests) ? raw.requests : []
+  if (!Number.isInteger(userId) || userId <= 0 || requests.length === 0) {
+    throw new ValidationError('打印参数不合法')
+  }
+  const dir = await printHost().pickDirectory?.('选择保存文件夹')
+  if (!dir) return { canceled: true }
+  let count = 0
+  for (let index = 0; index < requests.length; index += 1) {
+    const item = requests[index] as Record<string, unknown>
+    const request = normalizeRequest({ userId, source: item.source, options: item.options })
+    const job = createJob(request)
+    try {
+      const pdf = await renderPdf(job, true)
+      const file = join(
+        dir,
+        defaultFileName(job.document).replace(/\.pdf$/, `_第${index + 1}套.pdf`)
+      )
+      writeFileSync(file, pdf)
+      count += 1
+    } finally {
+      jobs.delete(job.token)
+    }
+  }
+  return { canceled: false, dir, count }
+}
+
 function systemPageSize(document: PrintDocument): { width: number; height: number } {
   const size = PAPER_SIZES[document.options.size] ?? PAPER_SIZES.A4
   const landscape = document.options.orientation === 'landscape'
@@ -407,41 +386,49 @@ function systemPageSize(document: PrintDocument): { width: number; height: numbe
   }
 }
 
+/**
+ * 直接调用系统打印机。只有交互式宿主（Electron）支持；
+ * HTTP 服务里前端应当改为「下载 PDF 后自行打印」。
+ */
 export async function printRequest(payload: unknown): Promise<{ ok: boolean }> {
   const request = normalizeRequest(payload)
+  if (!printHost().interactive) {
+    throw new ValidationError('当前为服务端部署模式，请先保存 PDF 再自行打印')
+  }
   const job = createJob(request)
+  // 交互式打印仍走 Electron 窗口，需要窗口实例。
+  // 保留旧行为：通过宿主打开页面后调用 print。
+  const handle = (await ensureReady(job)) as PrintJobHandle & {
+    print?: (options: unknown) => Promise<boolean>
+  }
   try {
-    const win = job.window ?? openWindow(job, false)
-    await waitReady(job)
-    const ok = await new Promise<boolean>((resolve) => {
-      win.webContents.print(
-        {
-          silent: false,
-          printBackground: true,
-          pageSize: systemPageSize(job.document),
-          margins: { marginType: 'default' }
-        },
-        (success) => resolve(success)
-      )
+    if (typeof handle.print !== 'function') {
+      throw new ValidationError('当前宿主不支持直接打印')
+    }
+    const ok = await handle.print({
+      silent: false,
+      printBackground: true,
+      pageSize: systemPageSize(job.document),
+      margins: { marginType: 'default' }
     })
     if (ok) recordJob(job, null)
     return { ok }
   } finally {
-    if (job.window && !job.window.isDestroyed()) job.window.destroy()
+    handle.dispose()
+    job.handle = null
     jobs.delete(job.token)
   }
 }
 
-/** 定期清理过期任务，避免窗口与 PDF 缓存长时间占用内存 */
+/** 定期清理过期任务，避免页面与 PDF 缓存长时间占用内存 */
 export function startPrintJanitor(): void {
   setInterval(() => {
     const now = Date.now()
     for (const [token, job] of jobs) {
       if (now - job.createdAt < TTL) continue
-      if (job.preview && job.window) continue
-      if (job.window && !job.window.isDestroyed()) job.window.destroy()
+      if (job.preview && job.handle) continue
+      job.handle?.dispose()
       jobs.delete(token)
     }
   }, 60_000)
 }
-

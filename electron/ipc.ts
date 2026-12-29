@@ -1,4 +1,3 @@
-import { ipcMain } from 'electron'
 import type { ZodType } from 'zod'
 import { IPC } from '../shared/ipc'
 import { parseImportSource, commitImportSource } from './db/import'
@@ -129,6 +128,12 @@ import { ValidationError } from './errors'
 
 type Payload = Record<string, unknown>
 
+/** 路由登记器：Electron 用 ipcMain，HTTP 服务用 Express 风格的 mount 回调 */
+export type ChannelRegistrar = (
+  channel: string,
+  handler: (payload: Payload) => unknown
+) => void
+
 function success<T>(data: T): IpcResponse<T> {
   return { code: 200, message: '成功', data }
 }
@@ -146,19 +151,26 @@ function validate<T>(schema: ZodType<T>, payload: unknown): T {
   return result.data
 }
 
-function handle<T>(channel: string, fn: (payload: Payload) => T | Promise<T>): void {
-  ipcMain.handle(channel, async (_event, payload: Payload) => {
-    try {
-      return success(await fn(payload ?? {}))
-    } catch (error) {
-      if (error instanceof ValidationError) {
-        return failure(400, error.message)
-      }
-      const message = error instanceof Error ? error.message : '操作失败'
-      console.error(`[ipc] ${channel} 失败：`, error)
-      return failure(500, message)
+/**
+ * 统一的响应包装：渠道处理函数抛 ValidationError 记 400，其余记 500。
+ * Electron 的 ipcMain.handle 与 HTTP 网关都调用它，保证两边行为一致。
+ */
+export async function invokeChannel(
+  channel: string,
+  fn: (payload: Payload) => unknown,
+  payload: unknown
+): Promise<IpcResponse<unknown>> {
+  try {
+    const input = (payload ?? {}) as Payload
+    return success(await fn(input))
+  } catch (error) {
+    if (error instanceof ValidationError) {
+      return failure(400, error.message)
     }
-  })
+    const message = error instanceof Error ? error.message : '操作失败'
+    console.error(`[ipc] ${channel} 失败：`, error)
+    return failure(500, message)
+  }
 }
 
 function readAnswers(value: unknown): QuizAnswerInput[] {
@@ -166,7 +178,17 @@ function readAnswers(value: unknown): QuizAnswerInput[] {
   return value as QuizAnswerInput[]
 }
 
-export function registerIpcHandlers(): void {
+export function registerIpcHandlers(
+  register: ChannelRegistrar = (channel, fn) => {
+    // 惰性加载：纯 Node 环境（HTTP 网关）里没有 electron 模块
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- 按宿主环境懒加载
+    const { ipcMain } = require('electron') as typeof import('electron')
+    ipcMain.handle(channel, async (_event, payload: Payload) => invokeChannel(channel, fn, payload))
+  }
+): void {
+  const handle = <T,>(channel: string, fn: (payload: Payload) => T | Promise<T>): void => {
+    register(channel, (payload) => fn(payload))
+  }
   startPrintJanitor()
   handle(IPC.userList, () => listUsers())
 

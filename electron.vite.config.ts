@@ -10,7 +10,10 @@ export default defineConfig({
     },
     build: {
       rollupOptions: {
-        input: { index: resolve('electron/main.ts') }
+        input: {
+          index: resolve('electron/main.ts'),
+          server: resolve('electron/server-entry.ts')
+        }
       }
     }
   },

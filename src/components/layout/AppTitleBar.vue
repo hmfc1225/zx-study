@@ -18,7 +18,7 @@
       <button class="icon" :title="theme.isDark ? '切换浅色' : '切换深色'" @click="theme.toggleMode">
         <i :class="theme.isDark ? 'pi pi-sun' : 'pi pi-moon'" />
       </button>
-      <div class="window-controls">
+      <div v-if="isDesktop" class="window-controls">
         <button class="icon" title="最小化" @click="onMinimize">
           <i class="pi pi-window-minimize" />
         </button>
@@ -39,6 +39,8 @@ import { useThemeStore, ACCENT_OPTIONS } from '@/stores/theme.store'
 
 const theme = useThemeStore()
 const isMaximized = ref(false)
+/** 只有 Electron 桌面环境才有窗口控制能力，浏览器里隐藏最小化/关闭按钮 */
+const isDesktop = typeof window !== 'undefined' && Boolean(window.studyAPI?.window)
 
 let unsubMaximize: (() => void) | null = null
 
