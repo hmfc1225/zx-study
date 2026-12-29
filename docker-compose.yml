@@ -1,13 +1,14 @@
+# 正贤学习平台 · Web 服务
+#
+# 只拿这个文件就能跑：默认从 GHCR 拉预构建镜像，不需要源码和 Dockerfile。
+#
+#   docker compose up -d
+#
+# 想自己构建镜像，用仓库里的 docker-compose.local.yml 或直接 docker build。
+
 services:
   zx-study-web:
-    build:
-      context: .
-      args:
-        # 国内网络环境：apt 走中科大镜像，npm 走 npmmirror（可改回官方源）
-        APT_MIRROR: ${APT_MIRROR:-mirrors.ustc.edu.cn}
-        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org}
-        PREBUILD_MIRROR: ${PREBUILD_MIRROR:-}
-    image: zx-study-web:latest
+    image: ${IMAGE:-ghcr.io/hmfc1225/zx-study-web:latest}
     container_name: zx-study-web
     restart: unless-stopped
     # 容器以宿主数据目录的属主身份运行：
