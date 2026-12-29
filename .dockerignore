@@ -1,0 +1,27 @@
+# 依赖与构建产物在镜像里重新生成
+node_modules/
+out/
+dist/
+release/
+.tmp/
+.npmcache/
+.tmp-data/
+
+# 版本控制与编辑器
+.git/
+.github/
+.vscode/
+.idea/
+
+# 本地数据与日志
+data/
+*.log
+*.db-shm
+*.db-wal
+
+# 首次运行下载的语音识别模型（体积大且按需下载）
+build/asr/
+
+# 桌面端安装包
+*.exe
+*.msi
