@@ -256,7 +256,7 @@ docker compose logs -f
 docker compose down
 ```
 
-访问 `http://<NAS_IP>:3000`。
+访问 `http://<NAS_IP>:3033`。
 
 数据（用户库、题库副本）保存在命名卷 `zx-study-data` 的 `/app/data` 下，
 `docker compose down` 不会删除它；如需清空，执行 `docker compose down -v`。
@@ -265,7 +265,7 @@ docker compose down
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
-| `PORT` | `3000` | 宿主机端口 |
+| `PORT` | `3033` | 宿主机端口（容器内服务固定监听 3000，映射到该端口） |
 | `TZ` | `Asia/Shanghai` | 时区 |
 | `APT_MIRROR` | `mirrors.ustc.edu.cn` | Debian 源，海外可设为 `deb.debian.org` |
 | `NPM_REGISTRY` | `https://registry.npmjs.org` | npm 源，国内可设为 `https://registry.npmmirror.com` |

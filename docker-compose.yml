@@ -11,7 +11,7 @@ services:
     container_name: zx-study-web
     restart: unless-stopped
     ports:
-      - "${PORT:-3000}:3000"
+      - "${PORT:-3033}:3000"
     volumes:
       # 用户库、题库副本落在这里；升级镜像时保留
       - study-data:/app/data
