@@ -31,14 +31,25 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 # Electron 只在桌面端需要，Web 构建时跳过它的二进制下载
 ENV ELECTRON_SKIP_BINARY_DOWNLOAD=1
-# 只跳过 electron 的 postinstall（electron-rebuild 是桌面端专用）；
-# better-sqlite3 仍需安装脚本，它会用 prebuild-install 拉预编译包
+# better-sqlite3 的 prebuild-install 会从 GitHub Releases 下载预编译包，国内常超时；
+# 这里允许指定镜像，超时时也能回退到本阶段已装好的 python3/make/g++ 做源码编译
+ARG PREBUILD_MIRROR=""
+ENV npm_config_better_sqlite3_binary_host_mirror=${PREBUILD_MIRROR}
 RUN npm ci --ignore-scripts \
   && npm rebuild better-sqlite3
 
 COPY . .
 # 构建 renderer 与 main（server 入口一并产出到 out/main）
 RUN npm run build:web
+
+# 单独生成一份只含生产依赖的 node_modules，供 runtime 阶段使用。
+# 直接复用上面已经装好并编译好的 node_modules，避免 /prod 里再触发
+# better-sqlite3 的 prebuild-install（国内常超时）。
+RUN mkdir -p /prod/node_modules && cp -r /app/node_modules/* /prod/node_modules/ \
+  && cd /prod \
+  && (rm -rf node_modules/electron node_modules/electron-builder node_modules/typescript \
+        node_modules/vue-tsc node_modules/eslint node_modules/vite node_modules/electron-vite \
+        node_modules/@eslint node_modules/@types node_modules/prettier 2>/dev/null || true)
 
 # ---------- 运行阶段 ----------
 FROM node:22-bookworm-slim AS runtime
@@ -64,10 +75,10 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV PUPPETEER_SKIP_DOWNLOAD=true
 
-# 运行期只保留生产依赖；better-sqlite3 的原生模块要装上，否则启动即报错
+# 运行期的 node_modules 用构建阶段单独生成的生产依赖：
+# 既省一次安装，也避免 runtime 里再联网拉 better-sqlite3 预编译包。
+COPY --from=build /prod/node_modules ./node_modules
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --ignore-scripts \
-  && npm rebuild better-sqlite3
 
 # 构建产物与静态资源
 COPY --from=build /app/out ./out
