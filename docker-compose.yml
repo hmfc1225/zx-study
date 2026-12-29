@@ -14,7 +14,7 @@ services:
       - "${PORT:-3033}:3000"
     volumes:
       # 用户库、题库副本落在这里；升级镜像时保留
-      - study-data:/app/data
+      - /vol1/1000/docker/zx-study-data:/app/data
     environment:
       TZ: ${TZ:-Asia/Shanghai}
     healthcheck:
@@ -23,7 +23,3 @@ services:
       timeout: 5s
       retries: 3
       start_period: 15s
-
-volumes:
-  study-data:
-    name: zx-study-data

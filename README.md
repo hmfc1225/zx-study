@@ -258,8 +258,13 @@ docker compose down
 
 访问 `http://<NAS_IP>:3033`。
 
-数据（用户库、题库副本）保存在命名卷 `zx-study-data` 的 `/app/data` 下，
-`docker compose down` 不会删除它；如需清空，执行 `docker compose down -v`。
+数据（用户库、题库副本）通过绑定挂载保存在宿主目录
+`/vol1/1000/docker/zx-study-data` 的 `/app/data` 下，
+`docker compose down` 不会删除它；如需清空，删除该目录内容即可。
+
+> 注意：容器内以 `node`（uid 1000）运行，该宿主目录需要属主为 1000
+> 或可被 1000 写入，否则启动时写数据库会 EACCES。可执行：
+> `chown -R 1000:1000 /vol1/1000/docker/zx-study-data`
 
 可通过环境变量覆盖：
 
