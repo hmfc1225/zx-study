@@ -12,6 +12,7 @@ import App from './App.vue'
 import { router } from './router'
 import { StudyPreset } from './theme/preset'
 import { useThemeStore } from '@/stores/theme.store'
+import { installSelectOverlayFix } from '@/utils/select-overlay-fix'
 
 const app = createApp(App)
 const pinia = createPinia()
@@ -112,3 +113,6 @@ app.use(ToastService)
 app.use(ConfirmationService)
 
 app.mount('#app')
+
+// 修正 PrimeVue Select 浮层在浏览器里的左移问题（详见 utils/select-overlay-fix.ts）
+installSelectOverlayFix()
