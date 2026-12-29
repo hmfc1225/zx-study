@@ -239,9 +239,48 @@ npm run dist
 - 新增 HTTP 网关（`electron/server.ts`），把原来的 IPC 渠道映射为 `POST /api/<channel>`；
 - 前端 `src/api/client.ts` 在浏览器环境下自动改用 HTTP，桌面端行为不变；
 - 打印渲染抽象为宿主接口，桌面端仍用 Electron 的 `printToPDF`，服务端改用 Puppeteer；
-- 新增 `Dockerfile`、`npm run build:web`、`npm run serve`。
+- 新增 `Dockerfile`、`docker-compose.yml`、`npm run build:web`、`npm run serve`。
 
 原项目版权归原作者所有，MIT 许可不变。
+
+## Docker Compose 部署
+
+```bash
+# 构建并启动（首次会拉取依赖、构建前端）
+docker compose up -d --build
+
+# 查看日志
+docker compose logs -f
+
+# 停止（数据卷保留）
+docker compose down
+```
+
+访问 `http://<NAS_IP>:3000`。
+
+数据（用户库、题库副本）保存在命名卷 `zx-study-data` 的 `/app/data` 下，
+`docker compose down` 不会删除它；如需清空，执行 `docker compose down -v`。
+
+可通过环境变量覆盖：
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `PORT` | `3000` | 宿主机端口 |
+| `TZ` | `Asia/Shanghai` | 时区 |
+| `APT_MIRROR` | `mirrors.ustc.edu.cn` | Debian 源，海外可设为 `deb.debian.org` |
+| `NPM_REGISTRY` | `https://registry.npmjs.org` | npm 源，国内可设为 `https://registry.npmmirror.com` |
+| `PREBUILD_MIRROR` | 空 | better-sqlite3 预编译包镜像，国内可设为 `https://registry.npmmirror.com/-/binary/better-sqlite3` |
+
+例如国内网络下：
+
+```bash
+NPM_REGISTRY=https://registry.npmmirror.com \
+PREBUILD_MIRROR=https://registry.npmmirror.com/-/binary/better-sqlite3 \
+docker compose up -d --build
+```
+
+> 说明：服务端模式下打印按钮改为下载 PDF，不再直接调用系统打印机；
+> 浏览器端没有系统保存对话框，PDF 通过浏览器下载。
 
 ## Star History
 

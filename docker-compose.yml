@@ -1,0 +1,29 @@
+services:
+  zx-study-web:
+    build:
+      context: .
+      args:
+        # 国内网络环境：apt 走中科大镜像，npm 走 npmmirror（可改回官方源）
+        APT_MIRROR: ${APT_MIRROR:-mirrors.ustc.edu.cn}
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org}
+        PREBUILD_MIRROR: ${PREBUILD_MIRROR:-}
+    image: zx-study-web:latest
+    container_name: zx-study-web
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    volumes:
+      # 用户库、题库副本落在这里；升级镜像时保留
+      - study-data:/app/data
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  study-data:
+    name: zx-study-data
